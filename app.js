@@ -8,6 +8,7 @@ let deferredPrompt;window.addEventListener("beforeinstallprompt",e=>{e.preventDe
 if("serviceWorker"in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(()=>{}));
 $("#netStatus").textContent=navigator.onLine?"· CONECTADO":"· SIN CONEXIÓN";window.addEventListener("online",()=>$("#netStatus").textContent="· CONECTADO");window.addEventListener("offline",()=>$("#netStatus").textContent="· SIN CONEXIÓN");
 
+let selectedDeck="A";
 async function search(q){
   const box=$("#results");box.innerHTML='<div class="empty">Buscando pistas online…</div>';
   try{
@@ -27,19 +28,31 @@ async function search(q){
       const actions=document.createElement("div");actions.className="result-actions";
       ["A","B"].forEach(deck=>{const b=document.createElement("button");b.type="button";b.textContent="CARGAR "+deck;b.setAttribute("aria-label","Cargar "+item.title+" en Deck "+deck);b.onclick=e=>{e.stopPropagation();loadDeck(deck,item)};actions.append(b)});
       el.append(cover,info,actions);
-      el.addEventListener("click",()=>{const deck=!tracks.A?"A":!tracks.B?"B":"A";loadDeck(deck,item)});
+      el.addEventListener("click",()=>loadDeck(selectedDeck,item));
       box.append(el);
     });
   }catch(e){box.innerHTML='<div class="empty">No se pudo conectar al catálogo. Revisá Internet e intentá de nuevo.</div>';toast(e.message)}
 }
 $("#searchForm").onsubmit=e=>{e.preventDefault();const q=$("#searchInput").value.trim();if(q)search(q)};
+$$("[data-target]").forEach(b=>b.addEventListener("click",()=>{selectedDeck=b.dataset.target;$$("[data-target]").forEach(x=>x.classList.toggle("selected",x===b));toast("Los resultados se cargarán en Deck "+selectedDeck)}));
+$$("[data-query]").forEach(b=>b.addEventListener("click",()=>{const q=b.dataset.query;$("#searchInput").value=q;search(q)}));
 const audios={A:$("#audioA"),B:$("#audioB")},tracks={A:null,B:null};
-let audioCtx,analyser,sourceNodes={},gainNodes={},raf;
-const deckVol={A:1,B:1};
+let audioCtx,analyser,sourceNodes={},gainNodes={},masterCompressor,masterGain,raf;
+// Headroom prevents two full-volume decks from clipping when their signals overlap.
+const deckVol={A:.82,B:.82};
 function setupAudio(){
   if(audioCtx)return;
   audioCtx=new (window.AudioContext||window.webkitAudioContext)();
-  analyser=audioCtx.createAnalyser();analyser.fftSize=256;analyser.connect(audioCtx.destination);
+  analyser=audioCtx.createAnalyser();analyser.fftSize=256;
+  // A master dynamics stage catches peaks created by overlapping tracks.
+  masterCompressor=audioCtx.createDynamicsCompressor();
+  masterCompressor.threshold.setValueAtTime(-10,audioCtx.currentTime);
+  masterCompressor.knee.setValueAtTime(4,audioCtx.currentTime);
+  masterCompressor.ratio.setValueAtTime(16,audioCtx.currentTime);
+  masterCompressor.attack.setValueAtTime(.004,audioCtx.currentTime);
+  masterCompressor.release.setValueAtTime(.22,audioCtx.currentTime);
+  masterGain=audioCtx.createGain();masterGain.gain.value=.72;
+  analyser.connect(masterCompressor);masterCompressor.connect(masterGain);masterGain.connect(audioCtx.destination);
   ["A","B"].forEach(k=>{sourceNodes[k]=audioCtx.createMediaElementSource(audios[k]);gainNodes[k]=audioCtx.createGain();sourceNodes[k].connect(gainNodes[k]);gainNodes[k].connect(analyser)});
   applyMix();drawViz();
 }
@@ -80,9 +93,10 @@ function drawViz(){const c=$("#viz"),ctx=c.getContext("2d");const draw=()=>{raf=
 
 const fx=[["AIRHORN","♬"],["SIREN","◉"],["SCRATCH","〰"],["LASER","✧"],["BOOM","✹"],["CLAP","✋"],["RISER","↗"],["IMPACT","✦"],["DROP","⬇"],["VINYL","◍"],["ECHO",")))"],["HIT","✕"]];
 const pads=$("#pads");fx.forEach(([n,ic])=>{const b=document.createElement("button");b.type="button";b.className="pad";b.innerHTML=`<b>${ic}</b><span>${n}</span>`;b.onclick=()=>{soundFX(n);if($("#vibeToggle").checked&&navigator.vibrate)navigator.vibrate(35);b.animate([{transform:"scale(1)"},{transform:"scale(.94)"},{transform:"scale(1)"}],{duration:180})};pads.append(b)});
-let fxCtx;function soundFX(type){
+let fxCtx,fxCompressor,fxMaster;function soundFX(type){
   fxCtx=fxCtx||new (window.AudioContext||window.webkitAudioContext)();fxCtx.resume();const t=fxCtx.currentTime;
-  const out=fxCtx.createGain();out.gain.value=.72;out.connect(fxCtx.destination);
+  if(!fxCompressor){fxCompressor=fxCtx.createDynamicsCompressor();fxCompressor.threshold.value=-12;fxCompressor.knee.value=5;fxCompressor.ratio.value=14;fxCompressor.attack.value=.004;fxCompressor.release.value=.18;fxMaster=fxCtx.createGain();fxMaster.gain.value=.58;fxCompressor.connect(fxMaster);fxMaster.connect(fxCtx.destination)}
+  const out=fxCtx.createGain();out.gain.value=.38;out.connect(fxCompressor);
   const tone=(wave,f1,f2,dur,vol=.25,delay=0)=>{const o=fxCtx.createOscillator(),g=fxCtx.createGain();o.type=wave;o.frequency.setValueAtTime(Math.max(1,f1),t+delay);o.frequency.exponentialRampToValueAtTime(Math.max(1,f2),t+delay+dur);g.gain.setValueAtTime(.0001,t+delay);g.gain.exponentialRampToValueAtTime(vol,t+delay+.012);g.gain.exponentialRampToValueAtTime(.0001,t+delay+dur);o.connect(g);g.connect(out);o.start(t+delay);o.stop(t+delay+dur+.03)};
   const noise=(dur,vol=.3,filter="highpass",freq=900,delay=0)=>{const len=Math.ceil(fxCtx.sampleRate*dur),buf=fxCtx.createBuffer(1,len,fxCtx.sampleRate),d=buf.getChannelData(0);for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/len,2);const src=fxCtx.createBufferSource(),f=fxCtx.createBiquadFilter(),g=fxCtx.createGain();src.buffer=buf;f.type=filter;f.frequency.setValueAtTime(freq,t+delay);g.gain.setValueAtTime(.0001,t+delay);g.gain.exponentialRampToValueAtTime(vol,t+delay+.006);g.gain.exponentialRampToValueAtTime(.0001,t+delay+dur);src.connect(f);f.connect(g);g.connect(out);src.start(t+delay)};
   switch(type){
