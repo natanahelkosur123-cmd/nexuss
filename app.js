@@ -8,24 +8,99 @@ let deferredPrompt;window.addEventListener("beforeinstallprompt",e=>{e.preventDe
 if("serviceWorker"in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(()=>{}));
 $("#netStatus").textContent=navigator.onLine?"· CONECTADO":"· SIN CONEXIÓN";window.addEventListener("online",()=>$("#netStatus").textContent="· CONECTADO");window.addEventListener("offline",()=>$("#netStatus").textContent="· SIN CONEXIÓN");
 
-async function search(q){const box=$("#results");box.innerHTML='<div class="empty">Buscando pistas online…</div>';try{const r=await fetch("/.netlify/functions/search?q="+encodeURIComponent(q));if(!r.ok)throw Error("No se pudo consultar el catálogo");const data=await r.json();if(!data.items?.length){box.innerHTML='<div class="empty">No encontramos pistas para esa búsqueda. Probá otro término.</div>';return}box.innerHTML="";data.items.forEach(item=>{const el=document.createElement("div");el.className="result";el.innerHTML=`<div class="cover">♫</div><div class="result-info"><strong></strong><small></small></div><div class="result-actions"><button data-a="A">A</button><button data-a="B">B</button></div>`;el.querySelector("strong").textContent=item.title;el.querySelector("small").textContent=(item.creator||"Artista desconocido")+" · Internet Archive";el.querySelector('[data-a="A"]').onclick=()=>loadDeck("A",item);el.querySelector('[data-a="B"]').onclick=()=>loadDeck("B",item);box.append(el)})}catch(e){box.innerHTML='<div class="empty">No se pudo conectar al catálogo. Revisá Internet e intentá de nuevo.</div>';toast(e.message)}}
+async function search(q){
+  const box=$("#results");box.innerHTML='<div class="empty">Buscando pistas online…</div>';
+  try{
+    const r=await fetch("/.netlify/functions/search?q="+encodeURIComponent(q));
+    if(!r.ok)throw Error("No se pudo consultar el catálogo ("+r.status+")");
+    const data=await r.json();
+    if(!data.items?.length){box.innerHTML='<div class="empty">No encontramos pistas reproducibles. Probá con otro artista o género.</div>';return}
+    box.innerHTML="";
+    data.items.forEach(item=>{
+      const el=document.createElement("article");el.className="result";
+      const cover=document.createElement("div");cover.className="cover";cover.textContent="♫";
+      const info=document.createElement("div");info.className="result-info";
+      const title=document.createElement("strong");title.textContent=item.title||"Pista sin título";
+      const sub=document.createElement("small");sub.textContent=(item.creator||"Artista desconocido")+" · Internet Archive";
+      const hint=document.createElement("small");hint.className="load-hint";hint.textContent="Elegí dónde cargarla:";
+      info.append(title,sub,hint);
+      const actions=document.createElement("div");actions.className="result-actions";
+      ["A","B"].forEach(deck=>{const b=document.createElement("button");b.type="button";b.textContent="CARGAR "+deck;b.setAttribute("aria-label","Cargar "+item.title+" en Deck "+deck);b.onclick=e=>{e.stopPropagation();loadDeck(deck,item)};actions.append(b)});
+      el.append(cover,info,actions);
+      el.addEventListener("click",()=>{const deck=!tracks.A?"A":!tracks.B?"B":"A";loadDeck(deck,item)});
+      box.append(el);
+    });
+  }catch(e){box.innerHTML='<div class="empty">No se pudo conectar al catálogo. Revisá Internet e intentá de nuevo.</div>';toast(e.message)}
+}
 $("#searchForm").onsubmit=e=>{e.preventDefault();const q=$("#searchInput").value.trim();if(q)search(q)};
-const audios={A:$("#audioA"),B:$("#audioB")}, tracks={A:null,B:null}, gains={};
-let audioCtx, analyser, sourceNodes={}, gainNodes={}, raf;
-function setupAudio(){if(audioCtx)return;audioCtx=new (window.AudioContext||window.webkitAudioContext)();analyser=audioCtx.createAnalyser();analyser.fftSize=256;analyser.connect(audioCtx.destination);["A","B"].forEach(k=>{sourceNodes[k]=audioCtx.createMediaElementSource(audios[k]);gainNodes[k]=audioCtx.createGain();sourceNodes[k].connect(gainNodes[k]);gainNodes[k].connect(analyser)});drawViz()}
-function loadDeck(k,item){const a=audios[k];a.src=item.url;a.load();tracks[k]=item;$("#name"+k).textContent=item.title;$("#sub"+k).textContent=item.creator||"Internet Archive";$("#disc"+k).textContent="♫";toast("Pista cargada en Deck "+k);go("dj")}
-function play(k){if(!tracks[k]){toast("Primero cargá una pista en Deck "+k+" desde Music Hub");return}setupAudio();audioCtx.resume();audios[k].play().then(()=>$("#disc"+k).classList.add("playing")).catch(()=>toast("El navegador no permitió reproducir esta pista"))}
+const audios={A:$("#audioA"),B:$("#audioB")},tracks={A:null,B:null};
+let audioCtx,analyser,sourceNodes={},gainNodes={},raf;
+const deckVol={A:1,B:1};
+function setupAudio(){
+  if(audioCtx)return;
+  audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+  analyser=audioCtx.createAnalyser();analyser.fftSize=256;analyser.connect(audioCtx.destination);
+  ["A","B"].forEach(k=>{sourceNodes[k]=audioCtx.createMediaElementSource(audios[k]);gainNodes[k]=audioCtx.createGain();sourceNodes[k].connect(gainNodes[k]);gainNodes[k].connect(analyser)});
+  applyMix();drawViz();
+}
+function applyMix(){
+  if(!gainNodes.A)return;
+  const x=Number($("#crossfader").value);
+  // Equal-power crossfade, with each deck's own volume control.
+  gainNodes.A.gain.setTargetAtTime(deckVol.A*Math.cos(x*Math.PI/2),audioCtx.currentTime,.035);
+  gainNodes.B.gain.setTargetAtTime(deckVol.B*Math.sin(x*Math.PI/2),audioCtx.currentTime,.035);
+  $("#mixLabel").textContent=Math.round((1-x)*100)+"% A / "+Math.round(x*100)+"% B";
+}
+function loadDeck(k,item){
+  if(!item?.url||!/^https:\/\//i.test(item.url)){toast("Esta pista no tiene un enlace de audio válido");return}
+  const a=audios[k];a.pause();a.crossOrigin="anonymous";a.src=item.url;a.load();tracks[k]=item;
+  $("#name"+k).textContent=item.title||"Pista cargada";$("#sub"+k).textContent=item.creator||"Internet Archive";$("#disc"+k).textContent=k;
+  toast("Pista cargada en Deck "+k);go("dj");
+}
+["A","B"].forEach(k=>audios[k].addEventListener("error",()=>{if(tracks[k])toast("No se pudo reproducir esa pista. Probá otra del catálogo.")}));
+async function play(k){
+  if(!tracks[k]){toast("Primero cargá una pista en Deck "+k+" desde Music Hub");return}
+  try{setupAudio();await audioCtx.resume();await audios[k].play();$("#disc"+k).classList.add("playing")}
+  catch(e){toast("No se pudo reproducir esta pista. Elegí otra publicación disponible.")}
+}
 function stop(k){audios[k].pause();audios[k].currentTime=0;$("#disc"+k).classList.remove("playing")}
+["A","B"].forEach(k=>audios[k].addEventListener("pause",()=>$("#disc"+k).classList.remove("playing")));
+["A","B"].forEach(k=>audios[k].addEventListener("play",()=>$("#disc"+k).classList.add("playing")));
 $("#playA").onclick=()=>play("A");$("#playB").onclick=()=>play("B");$("#stopA").onclick=()=>stop("A");$("#stopB").onclick=()=>stop("B");
-function setMix(v){v=Number(v);$("#crossfader").value=v;$("#mixLabel").textContent=Math.round((1-v)*100)+"% A / "+Math.round(v*100)+"% B";if(gainNodes.A){gainNodes.A.gain.setTargetAtTime(1-v,audioCtx.currentTime,.025);gainNodes.B.gain.setTargetAtTime(v,audioCtx.currentTime,.025)}}
-$("#crossfader").oninput=e=>setMix(e.target.value);
-$("#volA").oninput=e=>{if(gainNodes.A)gainNodes.A.gain.value=Number(e.target.value)*(1-Number($("#crossfader").value))};
-$("#volB").oninput=e=>{if(gainNodes.B)gainNodes.B.gain.value=Number(e.target.value)*Number($("#crossfader").value)};
-$("#magicMix").onclick=()=>{if(!tracks.A||!tracks.B){toast("Cargá una pista en ambos decks para hacer MAGIC MIX");return}play("A");play("B");const start=Number($("#crossfader").value),end=start<.5?1:0,dur=Number($("#mixDuration").value)*1000,begin=performance.now();function step(now){const p=Math.min(1,(now-begin)/dur);setMix(start+(end-start)*p);if(p<1)requestAnimationFrame(step);else toast("MAGIC MIX completado ✦")}requestAnimationFrame(step)};
-function drawViz(){const c=$("#viz"),ctx=c.getContext("2d");const draw=()=>{raf=requestAnimationFrame(draw);const w=c.clientWidth,h=c.clientHeight;if(c.width!==w*devicePixelRatio||c.height!==h*devicePixelRatio){c.width=w*devicePixelRatio;c.height=h*devicePixelRatio}ctx.clearRect(0,0,c.width,c.height);if(!analyser)return;const arr=new Uint8Array(analyser.frequencyBinCount);analyser.getByteFrequencyData(arr);const bw=c.width/arr.length;arr.forEach((v,i)=>{const bh=v/255*c.height;ctx.fillStyle=i%2?"#9c67ff":"#45e8ff";ctx.fillRect(i*bw,c.height-bh,Math.max(1,bw-2),bh)})};draw()}
+$("#crossfader").oninput=()=>{if(gainNodes.A)applyMix();else $("#mixLabel").textContent=Math.round((1-Number($("#crossfader").value))*100)+"% A / "+Math.round(Number($("#crossfader").value)*100)+"% B"};
+["A","B"].forEach(k=>$("#vol"+k).oninput=e=>{deckVol[k]=Number(e.target.value);if(gainNodes.A)applyMix()});
+$("#magicMix").onclick=async()=>{
+  if(!tracks.A||!tracks.B){toast("Cargá una pista en los dos decks para usar MAGIC MIX");return}
+  try{setupAudio();await audioCtx.resume();const start=Number($("#crossfader").value),end=start<.5?1:0,dur=Number($("#mixDuration").value)*1000,begin=performance.now();
+    if(audios.A.paused)await audios.A.play();if(audios.B.paused)await audios.B.play();
+    const step=now=>{const p=Math.min(1,(now-begin)/dur);$("#crossfader").value=String(start+(end-start)*p);applyMix();if(p<1)requestAnimationFrame(step);else toast("MAGIC MIX completado ✦")};requestAnimationFrame(step);
+  }catch(e){toast("No se pudieron iniciar las dos pistas. Probá otras publicaciones.")}
+};
+function drawViz(){const c=$("#viz"),ctx=c.getContext("2d");const draw=()=>{raf=requestAnimationFrame(draw);const w=c.clientWidth,h=c.clientHeight;if(!w||!h)return;if(c.width!==w*devicePixelRatio||c.height!==h*devicePixelRatio){c.width=w*devicePixelRatio;c.height=h*devicePixelRatio}ctx.clearRect(0,0,c.width,c.height);if(!analyser)return;const arr=new Uint8Array(analyser.frequencyBinCount);analyser.getByteFrequencyData(arr);const bw=c.width/arr.length;arr.forEach((v,i)=>{const bh=v/255*c.height;ctx.fillStyle=i%2?"#9c67ff":"#45e8ff";ctx.fillRect(i*bw,c.height-bh,Math.max(1,bw-2),bh)})};draw()}
+
 const fx=[["AIRHORN","♬"],["SIREN","◉"],["SCRATCH","〰"],["LASER","✧"],["BOOM","✹"],["CLAP","✋"],["RISER","↗"],["IMPACT","✦"],["DROP","⬇"],["VINYL","◍"],["ECHO",")))"],["HIT","✕"]];
-const pads=$("#pads");fx.forEach(([n,ic])=>{const b=document.createElement("button");b.className="pad";b.innerHTML=`<b>${ic}</b>${n}`;b.onclick=()=>{soundFX(n);if($("#vibeToggle").checked&&navigator.vibrate)navigator.vibrate(35);b.animate([{transform:"scale(1)"},{transform:"scale(.94)"},{transform:"scale(1)"}],{duration:180})};pads.append(b)});
-let fxCtx;function soundFX(type){fxCtx=fxCtx||new (window.AudioContext||window.webkitAudioContext)();fxCtx.resume();const t=fxCtx.currentTime,o=fxCtx.createOscillator(),g=fxCtx.createGain();o.connect(g);g.connect(fxCtx.destination);let f=type==="SIREN"?520:type==="LASER"?1500:type==="AIRHORN"?440:type==="HIT"?880:180;o.type=type==="SCRATCH"?"sawtooth":"square";o.frequency.setValueAtTime(f,t);if(["SIREN","LASER","RISER","DROP"].includes(type))o.frequency.exponentialRampToValueAtTime(type==="DROP"?70:f*2,t+.35);else o.frequency.exponentialRampToValueAtTime(55,t+.22);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(type==="BOOM"?.5:.22,t+.015);g.gain.exponentialRampToValueAtTime(.0001,t+(type==="RISER"?.65:.38));o.start(t);o.stop(t+.7);if(type==="CLAP"||type==="IMPACT"||type==="BOOM"){const n=fxCtx.createBufferSource(),len=fxCtx.sampleRate*.18,buf=fxCtx.createBuffer(1,len,fxCtx.sampleRate),d=buf.getChannelData(0);for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*(1-i/len);const ng=fxCtx.createGain();ng.gain.value=.3;n.buffer=buf;n.connect(ng);ng.connect(fxCtx.destination);n.start(t)}}
+const pads=$("#pads");fx.forEach(([n,ic])=>{const b=document.createElement("button");b.type="button";b.className="pad";b.innerHTML=`<b>${ic}</b><span>${n}</span>`;b.onclick=()=>{soundFX(n);if($("#vibeToggle").checked&&navigator.vibrate)navigator.vibrate(35);b.animate([{transform:"scale(1)"},{transform:"scale(.94)"},{transform:"scale(1)"}],{duration:180})};pads.append(b)});
+let fxCtx;function soundFX(type){
+  fxCtx=fxCtx||new (window.AudioContext||window.webkitAudioContext)();fxCtx.resume();const t=fxCtx.currentTime;
+  const out=fxCtx.createGain();out.gain.value=.72;out.connect(fxCtx.destination);
+  const tone=(wave,f1,f2,dur,vol=.25,delay=0)=>{const o=fxCtx.createOscillator(),g=fxCtx.createGain();o.type=wave;o.frequency.setValueAtTime(Math.max(1,f1),t+delay);o.frequency.exponentialRampToValueAtTime(Math.max(1,f2),t+delay+dur);g.gain.setValueAtTime(.0001,t+delay);g.gain.exponentialRampToValueAtTime(vol,t+delay+.012);g.gain.exponentialRampToValueAtTime(.0001,t+delay+dur);o.connect(g);g.connect(out);o.start(t+delay);o.stop(t+delay+dur+.03)};
+  const noise=(dur,vol=.3,filter="highpass",freq=900,delay=0)=>{const len=Math.ceil(fxCtx.sampleRate*dur),buf=fxCtx.createBuffer(1,len,fxCtx.sampleRate),d=buf.getChannelData(0);for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/len,2);const src=fxCtx.createBufferSource(),f=fxCtx.createBiquadFilter(),g=fxCtx.createGain();src.buffer=buf;f.type=filter;f.frequency.setValueAtTime(freq,t+delay);g.gain.setValueAtTime(.0001,t+delay);g.gain.exponentialRampToValueAtTime(vol,t+delay+.006);g.gain.exponentialRampToValueAtTime(.0001,t+delay+dur);src.connect(f);f.connect(g);g.connect(out);src.start(t+delay)};
+  switch(type){
+    case "AIRHORN": tone("sawtooth",440,430,.75,.22);tone("sawtooth",554,540,.75,.2);tone("sawtooth",659,650,.75,.18);break;
+    case "SIREN": tone("triangle",420,1050,.48,.23);tone("triangle",1050,420,.48,.23,.5);tone("triangle",420,1050,.48,.23,1);break;
+    case "SCRATCH": tone("sawtooth",1100,120,.12,.2);tone("sawtooth",180,900,.11,.2,.13);tone("sawtooth",950,100,.15,.2,.26);tone("sawtooth",150,750,.12,.18,.43);break;
+    case "LASER": tone("sine",1800,90,.42,.3);tone("sine",900,60,.3,.12,.04);break;
+    case "BOOM": noise(.55,.5,"lowpass",180);tone("sine",95,28,.62,.48);break;
+    case "CLAP": [0,.055,.11].forEach((d,i)=>noise(.12,.32-i*.07,"highpass",1300,d));break;
+    case "RISER": noise(1.05,.28,"bandpass",260,0);tone("sawtooth",90,1250,1.05,.13);break;
+    case "IMPACT": noise(.24,.48,"lowpass",750);tone("sine",180,38,.38,.42);break;
+    case "DROP": tone("sine",1000,42,.72,.3);noise(.3,.18,"lowpass",500,.25);break;
+    case "VINYL": noise(.8,.14,"highpass",4200);[.05,.19,.37,.62].forEach(d=>noise(.018,.18,"highpass",5200,d));tone("triangle",170,80,.65,.07);break;
+    case "ECHO": [0,.16,.32,.48,.64].forEach((d,i)=>tone("sine",660,440,.13,.22*Math.pow(.65,i),d));break;
+    case "HIT": tone("square",220,55,.16,.32);tone("sine",880,180,.22,.18,.015);noise(.07,.2,"highpass",2400);break;
+  }
+  setTimeout(()=>{try{out.disconnect()}catch{}},1800);
+}
 let timerStart=0,timerElapsed=0,timerRun=false,timerInterval;$("#timerToggle").onclick=()=>{if(!timerRun){timerStart=performance.now()-timerElapsed;timerRun=true;$("#timerToggle").textContent="PAUSAR";timerInterval=setInterval(()=>{let x=performance.now()-timerStart;$("#timerOut").textContent=(x/60000|0).toString().padStart(2,"0")+":"+((x/1000|0)%60).toString().padStart(2,"0")+"."+(x%1000/100|0)},100)}else{timerElapsed=performance.now()-timerStart;timerRun=false;clearInterval(timerInterval);$("#timerToggle").textContent="SEGUIR"}};
 $("#qrBtn").onclick=()=>{const q=$("#qrText").value.trim();if(!q)return toast("Escribí algo para generar el QR");const img=document.createElement("img");img.alt="Código QR";img.src="https://api.qrserver.com/v1/create-qr-code/?size=180x180&data="+encodeURIComponent(q);$("#qrResult").replaceChildren(img)};
 const notes=$("#notes");notes.value=localStorage.getItem("nexus-notes")||"";notes.oninput=()=>{localStorage.setItem("nexus-notes",notes.value);$("#saveNote").textContent="Guardado ✓"};
