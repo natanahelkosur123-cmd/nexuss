@@ -119,3 +119,34 @@ let timerStart=0,timerElapsed=0,timerRun=false,timerInterval;$("#timerToggle").o
 $("#qrBtn").onclick=()=>{const q=$("#qrText").value.trim();if(!q)return toast("Escribí algo para generar el QR");const img=document.createElement("img");img.alt="Código QR";img.src="https://api.qrserver.com/v1/create-qr-code/?size=180x180&data="+encodeURIComponent(q);$("#qrResult").replaceChildren(img)};
 const notes=$("#notes");notes.value=localStorage.getItem("nexus-notes")||"";notes.oninput=()=>{localStorage.setItem("nexus-notes",notes.value);$("#saveNote").textContent="Guardado ✓"};
 $("#motionToggle").onchange=e=>document.body.classList.toggle("reduced",!e.target.checked);
+
+// Biblioteca musical local: importa archivos/carpetas y conserva las pistas en IndexedDB.
+const DB_NAME='nexus-local-library', DB_STORE='tracks';
+let libraryItems=[], currentFolder='', autoDJOn=false, autoIndex=0, autoDeck='A', autoTimer=null;
+function openLibraryDB(){return new Promise((resolve,reject)=>{const req=indexedDB.open(DB_NAME,1);req.onupgradeneeded=()=>req.result.createObjectStore(DB_STORE,{keyPath:'id'});req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})}
+async function dbPutMany(items){const db=await openLibraryDB();return new Promise((resolve,reject)=>{const tx=db.transaction(DB_STORE,'readwrite');items.forEach(x=>tx.objectStore(DB_STORE).put(x));tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error)})}
+async function dbGetAll(){const db=await openLibraryDB();return new Promise((resolve,reject)=>{const req=db.transaction(DB_STORE).objectStore(DB_STORE).getAll();req.onsuccess=()=>resolve(req.result||[]);req.onerror=()=>reject(req.error)})}
+function niceFolder(path){const parts=(path||'').split('/').filter(Boolean);return parts.length>1?parts.slice(0,-1).join('/'):'Sin carpeta'}
+function makeLocalUrl(item){return URL.createObjectURL(item.blob)}
+async function refreshLibrary(){try{libraryItems=await dbGetAll();renderLibrary()}catch(e){toast('No se pudo abrir la biblioteca local')}}
+function renderLibrary(){
+ const folders=[...new Set(libraryItems.map(x=>x.folder).filter(x=>x&&x!=='Sin carpeta'))].sort();
+ const visible= currentFolder ? libraryItems.filter(x=>x.folder===currentFolder) : libraryItems;
+ $('#folderCrumb').textContent=currentFolder||'TODAS LAS MÚSICAS';$('#backFolder').disabled=!currentFolder;
+ $('#folderList').innerHTML='';
+ if(!currentFolder){folders.forEach(folder=>{const count=libraryItems.filter(x=>x.folder===folder).length;const b=document.createElement('button');b.className='folder-chip';b.textContent=`${folder} (${count})`;b.onclick=()=>{currentFolder=folder;renderLibrary()};$('#folderList').append(b)})}
+ $('#localTracks').innerHTML='';
+ if(!visible.length){$('#localTracks').innerHTML='<div class="empty">No hay canciones en esta vista. Subí archivos o elegí otra carpeta.</div>';return}
+ visible.forEach(item=>{const row=document.createElement('div');row.className='local-track';const meta=document.createElement('div');meta.className='track-meta';const title=document.createElement('strong');title.textContent=item.name;const sub=document.createElement('small');sub.textContent=(item.folder||'Sin carpeta')+' · '+(item.size/1048576).toFixed(1)+' MB';meta.append(title,sub);const a=document.createElement('button');a.textContent='CARGAR A';a.onclick=()=>loadLocalDeck('A',item);const b=document.createElement('button');b.textContent='CARGAR B';b.onclick=()=>loadLocalDeck('B',item);row.append(meta,a,b);$('#localTracks').append(row)})
+}
+async function loadLocalDeck(deck,item){const url=makeLocalUrl(item);loadDeck(deck,{title:item.name,creator:item.folder||'Biblioteca local',url,localId:item.id});go('dj');toast('Cargado en Deck '+deck)}
+function importMusicFiles(fileList){const files=[...fileList].filter(f=>f.type.startsWith('audio/')||/\.(mp3|m4a|aac|wav|ogg|flac)$/i.test(f.name));if(!files.length){toast('No encontré archivos de audio compatibles');return}const items=files.map((f,i)=>({id:`${Date.now()}-${i}-${Math.random().toString(36).slice(2)}`,name:f.name,folder:niceFolder(f.webkitRelativePath||''),size:f.size,blob:f}));dbPutMany(items).then(()=>{toast(`${items.length} tema(s) agregados a tu biblioteca`);currentFolder='';refreshLibrary()}).catch(()=>toast('No se pudieron guardar. Revisá el espacio disponible del teléfono.'))}
+$('#uploadMusic').addEventListener('click',()=>{const choice=document.createElement('div');choice.className='upload-choice';choice.innerHTML='';const files=$('#musicFiles'),folders=$('#musicFolders');const useFiles=confirm('Aceptar: elegir canciones sueltas. Cancelar: intentar elegir una carpeta completa.');(useFiles?files:folders).click()});
+$('#musicFiles').addEventListener('change',e=>{importMusicFiles(e.target.files);e.target.value=''});
+$('#musicFolders').addEventListener('change',e=>{importMusicFiles(e.target.files);e.target.value=''});
+$('#backFolder').onclick=()=>{currentFolder='';renderLibrary()};$('#allTracks').onclick=()=>{currentFolder='';renderLibrary()};
+function stopAutoDJ(){autoDJOn=false;clearTimeout(autoTimer);$('#autoDJ').textContent='▶ AUTO DJ: APAGADO';$('#autoDJ').classList.remove('selected');toast('Auto DJ detenido')}
+function autoPlayNext(){if(!autoDJOn||!libraryItems.length)return;const item=libraryItems[autoIndex%libraryItems.length];autoIndex++;const nextDeck=autoDeck;autoDeck=autoDeck==='A'?'B':'A';loadLocalDeck(nextDeck,item);play(nextDeck).then(()=>{const other=nextDeck==='A'?'B':'A';if(tracks[other]&&!audios[other].paused){const start=Number($('#crossfader').value),end=nextDeck==='B'?1:0,begin=performance.now(),duration=5000;const fade=now=>{if(!autoDJOn)return;const p=Math.min(1,(now-begin)/duration);$('#crossfader').value=String(start+(end-start)*p);if(gainNodes.A)applyMix();if(p<1)requestAnimationFrame(fade)};requestAnimationFrame(fade);setTimeout(()=>{if(autoDJOn)stop(other)},duration+150)}})}
+$('#autoDJ').onclick=()=>{if(autoDJOn){stopAutoDJ();return}if(!libraryItems.length){toast('Primero subí canciones a tu biblioteca');return}autoDJOn=true;autoIndex=0;autoDeck='A';$('#autoDJ').textContent='Ⅱ AUTO DJ: ACTIVO';$('#autoDJ').classList.add('selected');autoPlayNext()};
+['A','B'].forEach(k=>audios[k].addEventListener('ended',()=>{if(autoDJOn){autoTimer=setTimeout(autoPlayNext,500)}}));
+refreshLibrary();
