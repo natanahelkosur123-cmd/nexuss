@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#070817"><meta name="description" content="NEXUS — holographic music and DJ experience">
+<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/styles.css"><title>NEXUS</title>
+</head>
+<body>
+<div class="app-shell">
+<header class="topbar"><div class="brand"><span class="brand-mark">N</span><span>NEXUS</span><small>PERSONAL SYSTEM</small></div><button id="installBtn" class="tiny hidden">INSTALAR</button></header>
+<main>
+<section id="home" class="screen active">
+<div class="home-orb"><div class="orb-ring ring-a"></div><div class="orb-ring ring-b"></div><div class="orb-core"><div id="clock" class="clock">00:00</div><div id="date" class="date">CARGANDO FECHA</div><div class="live-dot">● SISTEMA ACTIVO</div></div></div>
+<div class="home-greeting"><p class="eyebrow">TU ESPACIO DIGITAL</p><h1>Todo conectado.<br><span>Todo bajo control.</span></h1><p class="muted">Un centro personal con música, herramientas y una consola DJ.</p></div>
+<div class="quick-grid">
+<button data-go="music" class="quick-card"><b>♫</b><span>MUSIC HUB</span><small>Buscar música online</small></button>
+<button data-go="dj" class="quick-card"><b>◉</b><span>DJ CONSOLE</span><small>Dos decks + MAGIC MIX</small></button>
+<button data-go="effects" class="quick-card"><b>✦</b><span>PARTY FX</span><small>12 efectos de sonido</small></button>
+<button data-go="tools" class="quick-card"><b>⌘</b><span>TOOLS</span><small>Herramientas rápidas</small></button>
+</div>
+<div class="mini-status"><span class="pulse"></span> NEXUS ONLINE <span id="netStatus">· CONECTADO</span></div>
+</section>
+
+<section id="music" class="screen">
+<div class="section-head"><p class="eyebrow">LIVE CATALOG</p><h2>Music <span>Hub</span></h2><p class="muted">Buscá pistas disponibles para escuchar online.</p></div>
+<form id="searchForm" class="searchbar"><input id="searchInput" placeholder="Buscar artista, género o canción..." autocomplete="off"><button>BUSCAR</button></form>
+<p class="notice">Catálogo de Internet Archive: disponibilidad y derechos dependen de cada publicación. No es Spotify ni YouTube Music.</p>
+<div id="results" class="results"><div class="empty">Buscá música para encontrar pistas online.</div></div>
+</section>
+
+<section id="dj" class="screen">
+<div class="section-head"><p class="eyebrow">AUDIO ENGINE 2.0</p><h2>DJ <span>Console</span></h2><p class="muted">Dos decks independientes y transición de volumen.</p></div>
+<div class="decks">
+<div class="deck deck-a"><div class="deck-label">DECK A <i>●</i></div><div class="disc" id="discA">A</div><div class="track-name" id="nameA">Sin pista cargada</div><div class="track-sub" id="subA">Elegí una pista en Music Hub</div><div class="deck-controls"><button id="playA">▶</button><button id="stopA">■</button></div><label>VOLUMEN A <input id="volA" type="range" min="0" max="1" step=".01" value="1"></label></div>
+<div class="deck deck-b"><div class="deck-label">DECK B <i>●</i></div><div class="disc" id="discB">B</div><div class="track-name" id="nameB">Sin pista cargada</div><div class="track-sub" id="subB">Elegí una pista en Music Hub</div><div class="deck-controls"><button id="playB">▶</button><button id="stopB">■</button></div><label>VOLUMEN B <input id="volB" type="range" min="0" max="1" step=".01" value="0"></label></div>
+</div>
+<div class="mix-panel"><div class="mix-title"><span>◈ CROSSFADE</span><span id="mixLabel">A → B</span></div><input id="crossfader" type="range" min="0" max="1" step=".01" value="0"><div class="mix-ends"><span>DECK A</span><span>DECK B</span></div><div class="mix-actions"><button id="magicMix" class="primary">✦ MAGIC MIX</button><select id="mixDuration"><option value="3">3 SEG</option><option value="5" selected>5 SEG</option><option value="8">8 SEG</option><option value="10">10 SEG</option><option value="15">15 SEG</option><option value="20">20 SEG</option></select></div></div>
+<div class="visualizer"><div class="visualizer-head">LIVE WAVEFORM <span>● LIVE</span></div><canvas id="viz"></canvas></div>
+<p class="notice">La mezcla simultánea depende de que la pista permita reproducción y análisis de audio desde el navegador. Algunas fuentes externas pueden bloquear el procesamiento.</p>
+</section>
+
+<section id="effects" class="screen">
+<div class="section-head"><p class="eyebrow">LIVE PERFORMANCE</p><h2>Party <span>FX</span></h2><p class="muted">12 efectos sintetizados, listos para disparar.</p></div>
+<div id="pads" class="pads"></div>
+<div class="fx-note">Los efectos se generan dentro de NEXUS; no requieren descargas.</div>
+</section>
+
+<section id="tools" class="screen">
+<div class="section-head"><p class="eyebrow">UTILITY MODULES</p><h2>Quick <span>Tools</span></h2></div>
+<div class="tool-list">
+<div class="tool"><b>⌁</b><div><strong>Cronómetro</strong><small>Medí el tiempo de una actividad.</small></div><button id="timerToggle">INICIAR</button><output id="timerOut">00:00.0</output></div>
+<div class="tool"><b>▦</b><div><strong>Generador QR</strong><small>Creá un QR desde un texto o enlace.</small></div><input id="qrText" placeholder="Texto o URL"><button id="qrBtn">GENERAR</button><div id="qrResult"></div></div>
+<div class="tool"><b>⌗</b><div><strong>Notas rápidas</strong><small>Se guardan en este dispositivo.</small></div><textarea id="notes" placeholder="Escribí una nota..."></textarea><small id="saveNote">Guardado local automático</small></div>
+</div>
+</section>
+
+<section id="settings" class="screen">
+<div class="section-head"><p class="eyebrow">SYSTEM CONFIG</p><h2>Settings</h2></div>
+<div class="settings-card"><div><strong>Interfaz</strong><p class="muted">Tema oscuro holográfico NEXUS.</p></div><div class="setting-row"><span>Animaciones</span><input id="motionToggle" type="checkbox" checked></div><div class="setting-row"><span>Vibración al tocar (si está disponible)</span><input id="vibeToggle" type="checkbox"></div><div class="setting-row"><span>Versión</span><b>1.0.0</b></div></div>
+<p class="notice">NEXUS es una aplicación web instalable (PWA). Para instalarla, abrí el sitio publicado en Chrome y elegí “Instalar aplicación” o “Agregar a pantalla principal”.</p>
+</section>
+</main>
+<nav class="bottom-nav">
+<button class="nav-item selected" data-go="home"><b>⌂</b><small>INICIO</small></button><button class="nav-item" data-go="music"><b>♫</b><small>MÚSICA</small></button><button class="nav-item nav-dj" data-go="dj"><b>◉</b><small>CONSOLA</small></button><button class="nav-item" data-go="effects"><b>✦</b><small>EFECTOS</small></button><button class="nav-item" data-go="tools"><b>⌘</b><small>TOOLS</small></button><button class="nav-item" data-go="settings"><b>⚙</b><small>AJUSTES</small></button>
+</nav>
+</div>
+<div id="toast" class="toast"></div>
+<audio id="audioA" crossorigin="anonymous"></audio><audio id="audioB" crossorigin="anonymous"></audio>
+<script src="/app.js"></script>
+</body></html>
