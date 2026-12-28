@@ -9,3 +9,5 @@ Cambios:
 - Biblioteca local almacenada en IndexedDB.
 
 Para publicar: reemplazar index.html, app.js, styles.css, sw.js y README.txt en GitHub. Mantener netlify.toml, netlify/functions, manifest.webmanifest e icon.svg existentes.
+
+NEXUS 1.7: el reloj holografico de inicio y la onda de fondo reaccionan en tiempo real al audio de los decks A/B. El efecto se activa al reproducir y se calma al pausar.
