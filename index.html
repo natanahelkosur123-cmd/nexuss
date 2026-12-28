@@ -50,7 +50,7 @@
   <div class="library-heading"><div><p class="eyebrow">YOUR MUSIC</p><h3>Biblioteca <span>local</span></h3><p class="muted">Tus carpetas y canciones, listas para cargar en cualquiera de los decks.</p></div><button id="uploadMusic" class="primary upload-btn">＋ SUBIR TEMAS</button></div>
   <input id="musicFiles" type="file" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.flac" multiple hidden>
   <input id="musicFolders" type="file" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.flac" multiple webkitdirectory directory hidden>
-  <div class="library-toolbar"><button id="backFolder" class="library-back" disabled>← VOLVER</button><button id="allTracks" class="library-tab selected">TODAS</button><button id="autoDJ" class="library-auto">▶ AUTO DJ: APAGADO</button></div>
+  <div class="library-toolbar"><button id="backFolder" class="library-back" disabled>← VOLVER</button><button id="allTracks" class="library-tab selected">TODAS</button><select id="autoDJMode" class="library-mode" aria-label="Modo Auto DJ"><option value="random">ALEATORIO · TODA LA BIBLIOTECA</option><option value="folder">CONTINUO · ESTA CARPETA</option></select><button id="autoDJ" class="library-auto">▶ AUTO DJ: APAGADO</button></div>
   <div id="folderCrumb" class="folder-crumb">TODAS LAS MÚSICAS</div>
   <div id="folderList" class="folder-list"></div>
   <div id="localTracks" class="local-tracks"><div class="empty">Todavía no agregaste música. Tocá SUBIR TEMAS para elegir archivos o una carpeta.</div></div>
